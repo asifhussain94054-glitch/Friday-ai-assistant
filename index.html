@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Friday AI Assistant</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #080b12;
+      color: white;
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 520px;
+      text-align: center;
+    }
+
+    .title {
+      font-size: 42px;
+      font-weight: 700;
+      margin-bottom: 5px;
+    }
+
+    .subtitle {
+      color: #9ca3af;
+      margin-bottom: 35px;
+    }
+
+    .orb {
+      width: 190px;
+      height: 190px;
+      border-radius: 50%;
+      margin: 0 auto 30px;
+
+      background:
+        radial-gradient(
+          circle at 35% 30%,
+          #ffffff 0%,
+          #9ca3ff 8%,
+          #5264ff 25%,
+          #202b75 55%,
+          #0b1025 75%
+        );
+
+      box-shadow:
+        0 0 35px rgba(85, 100, 255, 0.7),
+        0 0 100px rgba(70, 80, 255, 0.3);
+
+      transition: 0.3s;
+    }
+
+    .orb.listening {
+      animation: pulse 1s infinite;
+
+      box-shadow:
+        0 0 50px rgba(100, 130, 255, 0.9),
+        0 0 130px rgba(80, 100, 255, 0.5);
+    }
+
+    .orb.thinking {
+      animation: thinking 1.5s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% {
+        transform: scale(1);
+      }
+
+      50% {
+        transform: scale(1.08);
+      }
+    }
+
+    @keyframes thinking {
+      0%, 100% {
+        transform: rotate(0deg) scale(1);
+      }
+
+      50% {
+        transform: rotate(180deg) scale(1.04);
+      }
+    }
+
+    .status {
+      min-height: 30px;
+      color: #b8c0d9;
+      font-size: 18px;
+      margin-bottom: 20px;
+    }
+
+    .response {
+      min-height: 80px;
+      padding: 20px;
+      border-radius: 20px;
+
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.08);
+
+      margin-bottom: 25px;
+      font-size: 18px;
+      line-height: 1.5;
+    }
+
+    .mic {
+      width: 90px;
+      height: 90px;
+      border: none;
+      border-radius: 50%;
+
+      background: #ffffff;
+      color: #111827;
+
+      font-size: 38px;
+      cursor: pointer;
+
+      box-shadow: 0 10px 35px rgba(0,0,0,0.4);
+    }
+
+    .mic:active {
+      transform: scale(0.94);
+    }
+
+    .mic.recording {
+      background: #ff5555;
+      color: white;
+    }
+
+    .hint {
+      color: #6b7280;
+      margin-top: 20px;
+      font-size: 14px;
+    }
+
+    .error {
+      color: #ff8f8f;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="container">
+
+    <div class="title">
+      Friday
+    </div>
+
+    <div class="subtitle">
+      Your personal AI assistant
+    </div>
+
+    <div id="orb" class="orb"></div>
+
+    <div id="status" class="status">
+      Ready, boss.
+    </div>
+
+    <div id="response" class="response">
+      Tap the microphone and talk to me.
+    </div>
+
+    <button id="micButton" class="mic">
+      🎙️
+    </button>
+
+    <div class="hint">
+      Tap the microphone and speak naturally.
+    </div>
+
+  </div>
+
+
+<script>
+
+const statusText =
+  document.getElementById("status");
+
+const responseText =
+  document.getElementById("response");
+
+const micButton =
+  document.getElementById("micButton");
+
+const orb =
+  document.getElementById("orb");
+
+
+let mediaRecorder = null;
+let audioChunks = [];
+let isRecording = false;
+
+
+function setStatus(text, state = "") {
+
+  statusText.textContent = text;
+
+  orb.classList.remove(
+    "listening",
+    "thinking"
+  );
+
+  if (state) {
+    orb.classList.add(state);
+  }
+}
+
+
+/* =========================
+   TEXT TO SPEECH
+========================= */
+
+function speak(text) {
+
+  if (!("speechSynthesis" in window)) {
+    setStatus("Speech output unavailable.");
+    return;
+  }
+
+  window.speechSynthesis.cancel();
+
+  const speech =
+    new SpeechSynthesisUtterance(text);
+
+  speech.rate = 0.95;
+  speech.pitch = 1.0;
+  speech.volume = 1.0;
+
+  speech.onstart = function() {
+    setStatus("Speaking...", "thinking");
+  };
+
+  speech.onend = function() {
+    setStatus("Ready, boss.");
+  };
+
+  speech.onerror = function() {
+    setStatus("Ready, boss.");
+  };
+
+  window.speechSynthesis.speak(speech);
+}
+
+
+/* =========================
+   FIND SUPPORTED AUDIO TYPE
+========================= */
+
+function getAudioMimeType() {
+
+  const types = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/ogg;codecs=opus",
+    "audio/ogg"
+  ];
+
+  for (const type of types) {
+
+    if (
+      window.MediaRecorder &&
+      MediaRecorder.isTypeSupported(type)
+    ) {
+      return type;
+    }
+  }
+
+  return "";
+}
+
+
+/* =========================
+   START RECORDING
+========================= */
+
+async function startRecording() {
+
+  try {
+
+    if (!navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia) {
+
+      responseText.textContent =
+        "Your browser does not support microphone recording.";
+
+      setStatus("Microphone unavailable.");
+
+      return;
+    }
+
+
+    const stream =
+      await navigator.mediaDevices.getUserMedia({
+        audio: true
+      });
+
+
+    audioChunks = [];
+
+
+    const mimeType =
+      getAudioMimeType();
+
+
+    const options =
+      mimeType ? { mimeType: mimeType } : {};
+
+
+    mediaRecorder =
+      new MediaRecorder(
+        stream,
+        options
+      );
+
+
+    mediaRecorder.ondataavailable =
+      function(event) {
+
+        if (event.data &&
+            event.data.size > 0) {
+
+          audioChunks.push(
+            event.data
+          );
+        }
+      };
+
+
+    mediaRecorder.onstop =
+      async function() {
+
+        stream.getTracks().forEach(
+          track => track.stop()
+        );
+
+        await processRecording(
+          mimeType ||
+          mediaRecorder.mimeType ||
+          "audio/webm"
+        );
+      };
+
+
+    mediaRecorder.start();
+
+
+    isRecording = true;
+
+    micButton.classList.add(
+      "recording"
+    );
+
+    micButton.textContent =
+      "⏹️";
+
+
+    setStatus(
+      "I'm listening, boss...",
+      "listening"
+    );
+
+    responseText.textContent =
+      "Listening...";
+
+
+  } catch (error) {
+
+    console.error(error);
+
+    isRecording = false;
+
+    micButton.classList.remove(
+      "recording"
+    );
+
+    micButton.textContent =
+      "🎙️";
+
+
+    setStatus(
+      "Microphone access failed."
+    );
+
+    responseText.textContent =
+      "Please allow microphone access and try again.";
+  }
+}
+
+
+/* =========================
+   STOP RECORDING
+========================= */
+
+function stopRecording() {
+
+  if (
+    mediaRecorder &&
+    mediaRecorder.state !== "inactive"
+  ) {
+
+    mediaRecorder.stop();
+
+  }
+}
+
+
+/* =========================
+   PROCESS AUDIO
+========================= */
+
+async function processRecording(
+  mimeType
+) {
+
+  try {
+
+    setStatus(
+      "Understanding you...",
+      "thinking"
+    );
+
+    responseText.textContent =
+      "Processing your voice...";
+
+
+    const audioBlob =
+      new Blob(
+        audioChunks,
+        {
+          type: mimeType
+        }
+      );
+
+
+    if (audioBlob.size === 0) {
+
+      throw new Error(
+        "No audio was recorded."
+      );
+    }
+
+
+    const reader =
+      new FileReader();
+
+
+    reader.onloadend =
+      function() {
+
+        try {
+
+          const dataUrl =
+            reader.result;
+
+
+          const base64 =
+            dataUrl.split(",")[1];
+
+
+          if (!base64) {
+
+            throw new Error(
+              "Could not read the recorded audio."
+            );
+          }
+
+
+          askFridayFromAudio(
+            base64,
+            mimeType
+          );
+
+
+        } catch (error) {
+
+          console.error(error);
+
+          setStatus(
+            "Audio processing failed."
+          );
+
+          responseText.textContent =
+            "Sorry boss. I couldn't process that recording.";
+        }
+      };
+
+
+    reader.readAsDataURL(
+      audioBlob
+    );
+
+
+  } catch (error) {
+
+    console.error(error);
+
+    setStatus(
+      "Something went wrong."
+    );
+
+    responseText.textContent =
+      "Sorry boss. " + error.message;
+  }
+}
+
+
+/* =========================
+   SEND AUDIO TO GEMINI
+========================= */
+
+function askFridayFromAudio(
+  audioBase64,
+  mimeType
+) {
+
+  setStatus(
+    "Friday is thinking...",
+    "thinking"
+  );
+
+
+  google.script.run
+
+    .withSuccessHandler(
+      function(reply) {
+
+        responseText.textContent =
+          reply;
+
+        speak(reply);
+      }
+    )
+
+    .withFailureHandler(
+      function(error) {
+
+        console.error(error);
+
+        setStatus(
+          "Something went wrong."
+        );
+
+        responseText.textContent =
+          "Sorry boss. " +
+          (error.message ||
+           "Gemini could not process your request.");
+      }
+    )
+
+    .askFridayFromAudio(
+      audioBase64,
+      mimeType
+    );
+}
+
+
+/* =========================
+   MICROPHONE BUTTON
+========================= */
+
+micButton.addEventListener(
+  "click",
+  function() {
+
+    if (isRecording) {
+
+      stopRecording();
+
+    } else {
+
+      startRecording();
+
+    }
+
+  }
+);
+
+</script>
+
+</body>
+</html>
