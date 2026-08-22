@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <base target="_top">
+  <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+
   <title>Friday AI Assistant</title>
 
   <style>
@@ -16,9 +17,11 @@
       background: #080b12;
       color: white;
       font-family: Arial, sans-serif;
+
       display: flex;
       justify-content: center;
       align-items: center;
+
       padding: 20px;
     }
 
@@ -42,7 +45,9 @@
     .orb {
       width: 190px;
       height: 190px;
+
       border-radius: 50%;
+
       margin: 0 auto 30px;
 
       background:
@@ -96,51 +101,61 @@
 
     .status {
       min-height: 30px;
+
       color: #b8c0d9;
+
       font-size: 18px;
+
       margin-bottom: 20px;
     }
 
     .response {
       min-height: 80px;
+
       padding: 20px;
+
       border-radius: 20px;
 
       background: rgba(255,255,255,0.06);
+
       border: 1px solid rgba(255,255,255,0.08);
 
       margin-bottom: 25px;
+
       font-size: 18px;
+
       line-height: 1.5;
     }
 
     .mic {
       width: 90px;
       height: 90px;
+
       border: none;
+
       border-radius: 50%;
 
-      background: #ffffff;
+      background: white;
+
       color: #111827;
 
       font-size: 38px;
+
       cursor: pointer;
 
-      box-shadow: 0 10px 35px rgba(0,0,0,0.4);
+      box-shadow:
+        0 10px 35px rgba(0,0,0,0.4);
     }
 
     .mic:active {
       transform: scale(0.94);
     }
 
-    .mic.recording {
-      background: #ff5555;
-      color: white;
-    }
-
     .hint {
       color: #6b7280;
+
       margin-top: 20px;
+
       font-size: 14px;
     }
 
@@ -185,6 +200,24 @@
 
 <script>
 
+/*
+====================================================
+ IMPORTANT
+====================================================
+
+PUT YOUR GOOGLE APPS SCRIPT WEB APP URL HERE.
+
+It should look similar to:
+
+https://script.google.com/macros/s/XXXXXXXXXXXX/exec
+
+Do NOT put your Gemini API key here.
+*/
+
+const APPS_SCRIPT_URL =
+  "https://script.google.com/macros/s/AKfycbzNW6fANQB_5I80tcQSP8qkth1pQt_NRR1yS6pbYf-1EOUfNgheQ0hXyI96Wg/exec";
+
+
 const statusText =
   document.getElementById("status");
 
@@ -198,10 +231,15 @@ const orb =
   document.getElementById("orb");
 
 
-let mediaRecorder = null;
-let audioChunks = [];
-let isRecording = false;
+let recognition = null;
+let listening = false;
 
+
+/*
+====================================================
+ STATUS
+====================================================
+*/
 
 function setStatus(text, state = "") {
 
@@ -218,14 +256,15 @@ function setStatus(text, state = "") {
 }
 
 
-/* =========================
-   TEXT TO SPEECH
-========================= */
+/*
+====================================================
+ SPEECH OUTPUT
+====================================================
+*/
 
 function speak(text) {
 
   if (!("speechSynthesis" in window)) {
-    setStatus("Speech output unavailable.");
     return;
   }
 
@@ -239,314 +278,100 @@ function speak(text) {
   speech.volume = 1.0;
 
   speech.onstart = function() {
-    setStatus("Speaking...", "thinking");
+
+    setStatus(
+      "Speaking...",
+      "thinking"
+    );
+
   };
 
   speech.onend = function() {
-    setStatus("Ready, boss.");
-  };
 
-  speech.onerror = function() {
-    setStatus("Ready, boss.");
+    setStatus(
+      "Ready, boss."
+    );
+
   };
 
   window.speechSynthesis.speak(speech);
 }
 
 
-/* =========================
-   FIND SUPPORTED AUDIO TYPE
-========================= */
+/*
+====================================================
+ ASK APPS SCRIPT
+====================================================
+*/
 
-function getAudioMimeType() {
-
-  const types = [
-    "audio/webm;codecs=opus",
-    "audio/webm",
-    "audio/ogg;codecs=opus",
-    "audio/ogg"
-  ];
-
-  for (const type of types) {
-
-    if (
-      window.MediaRecorder &&
-      MediaRecorder.isTypeSupported(type)
-    ) {
-      return type;
-    }
-  }
-
-  return "";
-}
-
-
-/* =========================
-   START RECORDING
-========================= */
-
-async function startRecording() {
-
-  try {
-
-    if (!navigator.mediaDevices ||
-        !navigator.mediaDevices.getUserMedia) {
-
-      responseText.textContent =
-        "Your browser does not support microphone recording.";
-
-      setStatus("Microphone unavailable.");
-
-      return;
-    }
-
-
-    const stream =
-      await navigator.mediaDevices.getUserMedia({
-        audio: true
-      });
-
-
-    audioChunks = [];
-
-
-    const mimeType =
-      getAudioMimeType();
-
-
-    const options =
-      mimeType ? { mimeType: mimeType } : {};
-
-
-    mediaRecorder =
-      new MediaRecorder(
-        stream,
-        options
-      );
-
-
-    mediaRecorder.ondataavailable =
-      function(event) {
-
-        if (event.data &&
-            event.data.size > 0) {
-
-          audioChunks.push(
-            event.data
-          );
-        }
-      };
-
-
-    mediaRecorder.onstop =
-      async function() {
-
-        stream.getTracks().forEach(
-          track => track.stop()
-        );
-
-        await processRecording(
-          mimeType ||
-          mediaRecorder.mimeType ||
-          "audio/webm"
-        );
-      };
-
-
-    mediaRecorder.start();
-
-
-    isRecording = true;
-
-    micButton.classList.add(
-      "recording"
-    );
-
-    micButton.textContent =
-      "⏹️";
-
-
-    setStatus(
-      "I'm listening, boss...",
-      "listening"
-    );
-
-    responseText.textContent =
-      "Listening...";
-
-
-  } catch (error) {
-
-    console.error(error);
-
-    isRecording = false;
-
-    micButton.classList.remove(
-      "recording"
-    );
-
-    micButton.textContent =
-      "🎙️";
-
-
-    setStatus(
-      "Microphone access failed."
-    );
-
-    responseText.textContent =
-      "Please allow microphone access and try again.";
-  }
-}
-
-
-/* =========================
-   STOP RECORDING
-========================= */
-
-function stopRecording() {
+function askFriday(message) {
 
   if (
-    mediaRecorder &&
-    mediaRecorder.state !== "inactive"
+    !APPS_SCRIPT_URL ||
+    APPS_SCRIPT_URL.includes(
+      "PASTE_YOUR"
+    )
   ) {
 
-    mediaRecorder.stop();
-
-  }
-}
-
-
-/* =========================
-   PROCESS AUDIO
-========================= */
-
-async function processRecording(
-  mimeType
-) {
-
-  try {
-
     setStatus(
-      "Understanding you...",
-      "thinking"
+      "Configuration missing."
     );
 
     responseText.textContent =
-      "Processing your voice...";
+      "Boss, the Apps Script URL has not been added yet.";
 
-
-    const audioBlob =
-      new Blob(
-        audioChunks,
-        {
-          type: mimeType
-        }
-      );
-
-
-    if (audioBlob.size === 0) {
-
-      throw new Error(
-        "No audio was recorded."
-      );
-    }
-
-
-    const reader =
-      new FileReader();
-
-
-    reader.onloadend =
-      function() {
-
-        try {
-
-          const dataUrl =
-            reader.result;
-
-
-          const base64 =
-            dataUrl.split(",")[1];
-
-
-          if (!base64) {
-
-            throw new Error(
-              "Could not read the recorded audio."
-            );
-          }
-
-
-          askFridayFromAudio(
-            base64,
-            mimeType
-          );
-
-
-        } catch (error) {
-
-          console.error(error);
-
-          setStatus(
-            "Audio processing failed."
-          );
-
-          responseText.textContent =
-            "Sorry boss. I couldn't process that recording.";
-        }
-      };
-
-
-    reader.readAsDataURL(
-      audioBlob
-    );
-
-
-  } catch (error) {
-
-    console.error(error);
-
-    setStatus(
-      "Something went wrong."
-    );
-
-    responseText.textContent =
-      "Sorry boss. " + error.message;
+    return;
   }
-}
 
-
-/* =========================
-   SEND AUDIO TO GEMINI
-========================= */
-
-function askFridayFromAudio(
-  audioBase64,
-  mimeType
-) {
 
   setStatus(
-    "Friday is thinking...",
+    "Thinking...",
     "thinking"
   );
 
 
-  google.script.run
+  responseText.textContent =
+    "Friday is thinking...";
 
-    .withSuccessHandler(
-      function(reply) {
 
-        responseText.textContent =
-          reply;
+  /*
+   * JSONP callback
+   *
+   * This allows the GitHub website to
+   * communicate with Google Apps Script.
+   */
 
-        speak(reply);
-      }
-    )
+  const callbackName =
+    "fridayCallback_" +
+    Date.now();
 
-    .withFailureHandler(
-      function(error) {
 
-        console.error(error);
+  window[callbackName] =
+    function(result) {
+
+      try {
+
+        if (result.ok) {
+
+          responseText.textContent =
+            result.reply;
+
+          speak(result.reply);
+
+          setStatus(
+            "Ready, boss."
+          );
+
+        } else {
+
+          throw new Error(
+            result.error ||
+            "Unknown server error."
+          );
+
+        }
+
+      } catch (error) {
 
         setStatus(
           "Something went wrong."
@@ -554,35 +379,226 @@ function askFridayFromAudio(
 
         responseText.textContent =
           "Sorry boss. " +
-          (error.message ||
-           "Gemini could not process your request.");
-      }
-    )
+          error.message;
 
-    .askFridayFromAudio(
-      audioBase64,
-      mimeType
+      }
+
+
+      /*
+       * Clean up callback.
+       */
+
+      delete window[callbackName];
+
+      if (script.parentNode) {
+        script.parentNode.removeChild(
+          script
+        );
+      }
+
+    };
+
+
+  const script =
+    document.createElement("script");
+
+
+  const url =
+    APPS_SCRIPT_URL +
+    "?callback=" +
+    encodeURIComponent(
+      callbackName
+    ) +
+    "&message=" +
+    encodeURIComponent(
+      message
     );
+
+
+  script.src = url;
+
+
+  script.onerror =
+    function() {
+
+      setStatus(
+        "Connection failed."
+      );
+
+      responseText.textContent =
+        "Sorry boss. I couldn't connect to Friday's server.";
+
+      delete window[callbackName];
+
+      if (script.parentNode) {
+        script.parentNode.removeChild(
+          script
+        );
+      }
+
+    };
+
+
+  document.body.appendChild(script);
 }
 
 
-/* =========================
-   MICROPHONE BUTTON
-========================= */
+/*
+====================================================
+ MICROPHONE
+====================================================
+*/
+
+function startListening() {
+
+  const SpeechRecognition =
+    window.SpeechRecognition ||
+    window.webkitSpeechRecognition;
+
+
+  if (!SpeechRecognition) {
+
+    setStatus(
+      "Voice recognition unavailable."
+    );
+
+    responseText.textContent =
+      "Sorry boss, your browser does not support voice recognition.";
+
+    return;
+  }
+
+
+  recognition =
+    new SpeechRecognition();
+
+
+  recognition.lang =
+    "en-US";
+
+
+  recognition.interimResults =
+    false;
+
+
+  recognition.continuous =
+    false;
+
+
+  recognition.onstart =
+    function() {
+
+      listening = true;
+
+      setStatus(
+        "I'm listening, boss...",
+        "listening"
+      );
+
+      responseText.textContent =
+        "Listening...";
+
+    };
+
+
+  recognition.onresult =
+    function(event) {
+
+      const transcript =
+        event.results[0][0].transcript;
+
+
+      responseText.textContent =
+        '"' +
+        transcript +
+        '"';
+
+
+      askFriday(
+        transcript
+      );
+
+    };
+
+
+  recognition.onerror =
+    function(event) {
+
+      listening = false;
+
+      console.log(
+        "Speech recognition error:",
+        event.error
+      );
+
+
+      if (
+        event.error ===
+        "not-allowed"
+      ) {
+
+        setStatus(
+          "Microphone permission denied."
+        );
+
+        responseText.textContent =
+          "Please allow microphone access for this website and try again.";
+
+      } else {
+
+        setStatus(
+          "I couldn't hear that."
+        );
+
+        responseText.textContent =
+          "Please tap the microphone and try again.";
+
+      }
+
+    };
+
+
+  recognition.onend =
+    function() {
+
+      listening = false;
+
+      orb.classList.remove(
+        "listening"
+      );
+
+    };
+
+
+  try {
+
+    recognition.start();
+
+  } catch (error) {
+
+    console.log(error);
+
+    listening = false;
+
+  }
+}
+
+
+/*
+====================================================
+ BUTTON
+====================================================
+*/
 
 micButton.addEventListener(
   "click",
   function() {
 
-    if (isRecording) {
-
-      stopRecording();
-
-    } else {
-
-      startRecording();
-
+    if (listening) {
+      return;
     }
+
+    startListening();
 
   }
 );
