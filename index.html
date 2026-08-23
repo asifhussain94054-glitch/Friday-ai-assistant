@@ -68,7 +68,7 @@
     }
 
     .orb.listening {
-      animation: pulse 1s infinite;
+      animation: pulse 1.4s infinite;
 
       box-shadow:
         0 0 50px rgba(100, 130, 255, 0.9),
@@ -76,7 +76,11 @@
     }
 
     .orb.thinking {
-      animation: thinking 1.5s infinite;
+      animation: thinking 2s infinite;
+    }
+
+    .orb.speaking {
+      animation: speaking 0.9s infinite;
     }
 
     @keyframes pulse {
@@ -85,7 +89,7 @@
       }
 
       50% {
-        transform: scale(1.08);
+        transform: scale(1.06);
       }
     }
 
@@ -96,6 +100,16 @@
 
       50% {
         transform: rotate(180deg) scale(1.04);
+      }
+    }
+
+    @keyframes speaking {
+      0%, 100% {
+        transform: scale(1);
+      }
+
+      50% {
+        transform: scale(1.05);
       }
     }
 
@@ -145,6 +159,8 @@
 
       box-shadow:
         0 10px 35px rgba(0,0,0,0.4);
+
+      transition: 0.2s;
     }
 
     .mic:active {
@@ -192,7 +208,7 @@
     </button>
 
     <div class="hint">
-      Tap the microphone and speak naturally.
+      Tap once to start conversation • Tap again to stop
     </div>
 
   </div>
@@ -202,14 +218,26 @@
 
 /*
 ====================================================
- FRIDAY CONTINUOUS VOICE MODE
+ FRIDAY NATURAL CONVERSATION MODE
 ====================================================
 
-Tap microphone ONCE:
-  Listen → Think → Speak → Listen again → repeat
+ ONE TAP
+     ↓
+ Continuous conversation
+     ↓
+ You speak
+     ↓
+ Friday thinks
+     ↓
+ Friday speaks
+     ↓
+ Friday listens again
+     ↓
+ Repeat
 
-Tap microphone AGAIN:
-  Stop everything.
+ SECOND TAP
+     ↓
+ Stop conversation
 ====================================================
 */
 
@@ -231,13 +259,23 @@ const orb =
   document.getElementById("orb");
 
 
+/*
+====================================================
+ STATE
+====================================================
+*/
+
+let conversationActive = false;
+
 let recognition = null;
 
-let assistantActive = false;
+let recognitionRunning = false;
 
-let listening = false;
+let assistantSpeaking = false;
 
-let speaking = false;
+let processing = false;
+
+let restarting = false;
 
 
 /*
@@ -252,7 +290,8 @@ function setStatus(text, state = "") {
 
   orb.classList.remove(
     "listening",
-    "thinking"
+    "thinking",
+    "speaking"
   );
 
   if (state) {
@@ -269,26 +308,39 @@ function setStatus(text, state = "") {
 
 function speak(text) {
 
-  if (!("speechSynthesis" in window)) {
+  if (!conversationActive) {
+    return;
+  }
 
-    /*
-     * If speech synthesis is unavailable,
-     * immediately listen again.
-     */
 
-    if (assistantActive) {
-      startListening();
-    }
+  if (
+    !("speechSynthesis" in window)
+  ) {
+
+    startListening();
 
     return;
   }
 
 
   /*
-   * Stop any previous speech.
+   * Cancel anything already speaking.
    */
 
   window.speechSynthesis.cancel();
+
+
+  assistantSpeaking = true;
+
+
+  /*
+   * Stop recognition while Friday speaks.
+   *
+   * This prevents Friday from hearing
+   * her own voice.
+   */
+
+  stopRecognition();
 
 
   const speech =
@@ -302,63 +354,70 @@ function speak(text) {
   speech.volume = 1.0;
 
 
-  speaking = true;
+  speech.onstart =
+    function() {
+
+      setStatus(
+        "Speaking...",
+        "speaking"
+      );
+
+    };
 
 
-  speech.onstart = function() {
+  speech.onend =
+    function() {
 
-    setStatus(
-      "Speaking...",
-      "thinking"
-    );
-
-  };
+      assistantSpeaking = false;
 
 
-  speech.onend = function() {
+      if (!conversationActive) {
 
-    speaking = false;
+        setStatus(
+          "Ready, boss."
+        );
+
+        return;
+      }
 
 
-    /*
-     * After Friday finishes speaking,
-     * automatically listen again.
-     */
-
-    if (assistantActive) {
+      /*
+       * Small natural pause.
+       */
 
       setTimeout(
         function() {
 
-          startListening();
+          if (
+            conversationActive &&
+            !assistantSpeaking &&
+            !processing
+          ) {
+
+            startListening();
+
+          }
 
         },
-        300
+        150
       );
 
-    } else {
-
-      setStatus(
-        "Ready, boss."
-      );
-
-    }
-
-  };
+    };
 
 
-  speech.onerror = function() {
+  speech.onerror =
+    function() {
 
-    speaking = false;
+      assistantSpeaking = false;
 
 
-    if (assistantActive) {
+      if (conversationActive) {
 
-      startListening();
+        startListening();
 
-    }
+      }
 
-  };
+    };
 
 
   window.speechSynthesis.speak(
@@ -375,22 +434,7 @@ function speak(text) {
 
 function askFriday(message) {
 
-  if (
-    !APPS_SCRIPT_URL ||
-    APPS_SCRIPT_URL.includes(
-      "PASTE_YOUR"
-    )
-  ) {
-
-    setStatus(
-      "Configuration missing."
-    );
-
-    responseText.textContent =
-      "Boss, the Apps Script URL has not been added yet.";
-
-    return;
-  }
+  processing = true;
 
 
   setStatus(
@@ -400,7 +444,7 @@ function askFriday(message) {
 
 
   responseText.textContent =
-    "Friday is thinking...";
+    "Thinking...";
 
 
   const callbackName =
@@ -411,6 +455,9 @@ function askFriday(message) {
   window[callbackName] =
     function(result) {
 
+      processing = false;
+
+
       try {
 
         if (result.ok) {
@@ -420,10 +467,7 @@ function askFriday(message) {
 
 
           /*
-           * Friday speaks.
-           *
-           * When speech ends,
-           * microphone automatically starts.
+           * Friday answers naturally.
            */
 
           speak(
@@ -442,11 +486,13 @@ function askFriday(message) {
 
       } catch (error) {
 
-        speaking = false;
+        console.error(error);
+
 
         setStatus(
           "Something went wrong."
         );
+
 
         responseText.textContent =
           "Sorry boss. " +
@@ -454,11 +500,10 @@ function askFriday(message) {
 
 
         /*
-         * Continue listening even
-         * after a server error.
+         * Continue conversation.
          */
 
-        if (assistantActive) {
+        if (conversationActive) {
 
           setTimeout(
             function() {
@@ -512,9 +557,13 @@ function askFriday(message) {
   script.onerror =
     function() {
 
+      processing = false;
+
+
       setStatus(
         "Connection failed."
       );
+
 
       responseText.textContent =
         "Sorry boss. I couldn't connect to Friday's server.";
@@ -534,11 +583,7 @@ function askFriday(message) {
       }
 
 
-      /*
-       * Try listening again.
-       */
-
-      if (assistantActive) {
+      if (conversationActive) {
 
         setTimeout(
           function() {
@@ -546,7 +591,7 @@ function askFriday(message) {
             startListening();
 
           },
-          1000
+          700
         );
 
       }
@@ -562,39 +607,45 @@ function askFriday(message) {
 
 /*
 ====================================================
- START LISTENING
+ STOP RECOGNITION
 ====================================================
 */
 
-function startListening() {
+function stopRecognition() {
 
-  /*
-   * Don't start if Friday is turned off.
-   */
-
-  if (!assistantActive) {
+  if (!recognition) {
     return;
   }
 
 
-  /*
-   * Don't start another recognition
-   * while already listening.
-   */
-
-  if (listening) {
+  if (!recognitionRunning) {
     return;
   }
 
 
-  /*
-   * Don't listen while Friday is speaking.
-   */
+  try {
 
-  if (speaking) {
-    return;
+    recognition.stop();
+
+  } catch (error) {
+
+    console.log(error);
+
   }
 
+
+  recognitionRunning = false;
+
+}
+
+
+/*
+====================================================
+ CREATE RECOGNITION
+====================================================
+*/
+
+function createRecognition() {
 
   const SpeechRecognition =
     window.SpeechRecognition ||
@@ -607,76 +658,85 @@ function startListening() {
       "Voice recognition unavailable."
     );
 
+
     responseText.textContent =
       "Sorry boss, your browser does not support voice recognition.";
 
 
-    assistantActive = false;
+    conversationActive = false;
 
-    updateMicButton();
+    updateButton();
 
-    return;
+
+    return null;
   }
 
 
-  /*
-   * Create a new recognition session.
-   */
-
-  recognition =
+  const r =
     new SpeechRecognition();
 
 
-  recognition.lang =
+  r.lang =
     "en-US";
 
 
-  recognition.interimResults =
+  /*
+   * We want the final sentence,
+   * not partial results.
+   */
+
+  r.interimResults =
     false;
 
 
   /*
-   * We intentionally use false.
-   *
-   * Each sentence is processed separately,
-   * then Friday automatically starts listening again.
+   * Browser controls the actual
+   * recognition session.
    */
 
-  recognition.continuous =
+  r.continuous =
     false;
 
 
-  recognition.onstart =
+  r.onstart =
     function() {
 
-      listening = true;
+      recognitionRunning = true;
 
 
-      setStatus(
-        "I'm listening, boss...",
-        "listening"
-      );
+      if (
+        conversationActive &&
+        !assistantSpeaking &&
+        !processing
+      ) {
 
+        setStatus(
+          "I'm listening, boss...",
+          "listening"
+        );
 
-      responseText.textContent =
-        "Listening...";
-
-
-      updateMicButton();
+      }
 
     };
 
 
-  recognition.onresult =
+  r.onresult =
     function(event) {
 
-      if (!assistantActive) {
+      if (!conversationActive) {
         return;
       }
 
 
       const transcript =
-        event.results[0][0].transcript;
+        event.results[0][0].transcript.trim();
+
+
+      if (!transcript) {
+
+        return;
+
+      }
 
 
       responseText.textContent =
@@ -686,15 +746,14 @@ function startListening() {
 
 
       /*
-       * Stop this recognition session.
+       * Do not immediately restart.
+       *
+       * Friday must first answer.
        */
 
-      listening = false;
+      recognitionRunning =
+        false;
 
-
-      /*
-       * Send the spoken command to Friday.
-       */
 
       askFriday(
         transcript
@@ -703,26 +762,26 @@ function startListening() {
     };
 
 
-  recognition.onerror =
+  r.onerror =
     function(event) {
 
-      listening = false;
+      recognitionRunning =
+        false;
 
 
       console.log(
-        "Speech recognition error:",
+        "Recognition error:",
         event.error
       );
 
 
-      if (!assistantActive) {
+      if (!conversationActive) {
         return;
       }
 
 
       /*
-       * Ignore normal "no-speech"
-       * errors and simply listen again.
+       * Normal silence.
        */
 
       if (
@@ -730,34 +789,23 @@ function startListening() {
         "no-speech"
       ) {
 
-        setTimeout(
-          function() {
-
-            startListening();
-
-          },
-          300
-        );
+        restartListeningSoon();
 
         return;
       }
 
 
-      if (
-        event.error ===
-        "aborted"
-      ) {
-
-        return;
-      }
-
+      /*
+       * Permission problem.
+       */
 
       if (
         event.error ===
         "not-allowed"
       ) {
 
-        assistantActive = false;
+        conversationActive =
+          false;
 
 
         setStatus(
@@ -769,37 +817,27 @@ function startListening() {
           "Please allow microphone access for Friday.";
 
 
-        updateMicButton();
+        updateButton();
+
 
         return;
       }
 
 
-      setStatus(
-        "I couldn't hear that."
-      );
+      /*
+       * Network / temporary errors.
+       */
 
-
-      responseText.textContent =
-        "I'm still here, boss. Speak again.";
-
-
-      setTimeout(
-        function() {
-
-          startListening();
-
-        },
-        500
-      );
+      restartListeningSoon();
 
     };
 
 
-  recognition.onend =
+  r.onend =
     function() {
 
-      listening = false;
+      recognitionRunning =
+        false;
 
 
       orb.classList.remove(
@@ -807,36 +845,65 @@ function startListening() {
       );
 
 
-      updateMicButton();
-
-
       /*
-       * If recognition ended without
-       * producing a result, listen again.
+       * Do NOT immediately restart
+       * after a recognized sentence.
        *
-       * If we already sent a command,
-       * askFriday() is handling the response.
+       * askFriday() will eventually
+       * restart after Friday speaks.
        */
 
-      if (
-        assistantActive &&
-        !speaking &&
-        statusText.textContent ===
-        "I'm listening, boss..."
-      ) {
-
-        setTimeout(
-          function() {
-
-            startListening();
-
-          },
-          300
-        );
-
-      }
-
     };
+
+
+  return r;
+}
+
+
+/*
+====================================================
+ START LISTENING
+====================================================
+*/
+
+function startListening() {
+
+  if (!conversationActive) {
+    return;
+  }
+
+
+  if (assistantSpeaking) {
+    return;
+  }
+
+
+  if (processing) {
+    return;
+  }
+
+
+  if (recognitionRunning) {
+    return;
+  }
+
+
+  if (restarting) {
+    return;
+  }
+
+
+  if (!recognition) {
+
+    recognition =
+      createRecognition();
+
+
+    if (!recognition) {
+      return;
+    }
+
+  }
 
 
   try {
@@ -846,30 +913,16 @@ function startListening() {
   } catch (error) {
 
     console.log(
-      "Recognition start error:",
+      "Recognition start:",
       error
     );
 
 
-    listening = false;
+    recognitionRunning =
+      false;
 
 
-    /*
-     * Try again shortly.
-     */
-
-    if (assistantActive) {
-
-      setTimeout(
-        function() {
-
-          startListening();
-
-        },
-        500
-      );
-
-    }
+    restartListeningSoon();
 
   }
 
@@ -878,41 +931,112 @@ function startListening() {
 
 /*
 ====================================================
- STOP FRIDAY
+ RESTART LISTENING
 ====================================================
 */
 
-function stopFriday() {
+function restartListeningSoon() {
 
-  assistantActive = false;
-
-  listening = false;
-
-  speaking = false;
-
-
-  /*
-   * Stop microphone.
-   */
-
-  if (recognition) {
-
-    try {
-
-      recognition.stop();
-
-    } catch (error) {
-
-      console.log(error);
-
-    }
-
+  if (!conversationActive) {
+    return;
   }
 
 
-  /*
-   * Stop Friday's speech.
-   */
+  if (restarting) {
+    return;
+  }
+
+
+  restarting = true;
+
+
+  setTimeout(
+    function() {
+
+      restarting = false;
+
+
+      if (
+        conversationActive &&
+        !assistantSpeaking &&
+        !processing &&
+        !recognitionRunning
+      ) {
+
+        startListening();
+
+      }
+
+    },
+    200
+  );
+
+}
+
+
+/*
+====================================================
+ START CONVERSATION
+====================================================
+*/
+
+function startConversation() {
+
+  if (conversationActive) {
+    return;
+  }
+
+
+  conversationActive =
+    true;
+
+
+  processing =
+    false;
+
+
+  assistantSpeaking =
+    false;
+
+
+  responseText.textContent =
+    "I'm ready, boss. Go ahead.";
+
+
+  updateButton();
+
+
+  startListening();
+
+}
+
+
+/*
+====================================================
+ STOP CONVERSATION
+====================================================
+*/
+
+function stopConversation() {
+
+  conversationActive =
+    false;
+
+
+  processing =
+    false;
+
+
+  assistantSpeaking =
+    false;
+
+
+  restarting =
+    false;
+
+
+  stopRecognition();
+
 
   if (
     "speechSynthesis" in window
@@ -932,78 +1056,48 @@ function stopFriday() {
     "Friday is resting. Tap the microphone when you need me.";
 
 
-  updateMicButton();
+  updateButton();
 
 }
 
 
 /*
 ====================================================
- START / STOP BUTTON
+ TOGGLE
 ====================================================
 */
 
-function toggleFriday() {
+function toggleConversation() {
 
-  /*
-   * If Friday is currently active,
-   * tapping the button turns her OFF.
-   */
+  if (conversationActive) {
 
-  if (assistantActive) {
+    stopConversation();
 
-    stopFriday();
+  } else {
 
-    return;
+    startConversation();
 
   }
 
-
-  /*
-   * Otherwise turn Friday ON.
-   */
-
-  assistantActive = true;
-
-
-  responseText.textContent =
-    "I'm ready, boss. Go ahead.";
-
-
-  setStatus(
-    "I'm listening, boss...",
-    "listening"
-  );
-
-
-  updateMicButton();
-
-
-  /*
-   * Start microphone.
-   */
-
-  startListening();
-
 }
 
 
 /*
 ====================================================
- MICROPHONE BUTTON VISUAL
+ BUTTON
 ====================================================
 */
 
-function updateMicButton() {
+function updateButton() {
 
-  if (assistantActive) {
+  if (conversationActive) {
 
     micButton.textContent =
       "⏹️";
 
     micButton.setAttribute(
       "aria-label",
-      "Stop Friday"
+      "Stop conversation"
     );
 
   } else {
@@ -1013,7 +1107,7 @@ function updateMicButton() {
 
     micButton.setAttribute(
       "aria-label",
-      "Start Friday"
+      "Start conversation"
     );
 
   }
@@ -1021,17 +1115,11 @@ function updateMicButton() {
 }
 
 
-/*
-====================================================
- BUTTON CLICK
-====================================================
-*/
-
 micButton.addEventListener(
   "click",
   function() {
 
-    toggleFriday();
+    toggleConversation();
 
   }
 );
@@ -1039,13 +1127,10 @@ micButton.addEventListener(
 
 /*
 ====================================================
- INITIAL STATE
+ INITIALIZE
 ====================================================
 */
 
-updateMicButton();
+updateButton();
 
 </script>
-
-</body>
-</html>
